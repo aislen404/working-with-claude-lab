@@ -14,6 +14,13 @@
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
+  // Theme (TODO-231). Dark by default; the OS setting is deliberately ignored (AC-4).
+  // Colours live only in style.css as CSS variables; this code only flips data-theme.
+  var THEME_KEY = 'ops-dashboard-theme';
+  var THEMES = ['light', 'dark'];
+  var DEFAULT_THEME = 'dark';
+  var THEME_NAMES = { light: 'Light theme', dark: 'Dark theme' };
+
   // ---------- API client ----------
 
   function createApi(fetchImpl) {
@@ -102,10 +109,76 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  /** A stored theme if it is valid, otherwise the default (dark). */
+  function resolveTheme(stored) {
+    return THEMES.indexOf(stored) !== -1 ? stored : DEFAULT_THEME;
+  }
+
+  /** The theme the toggle switches to. */
+  function nextTheme(current) {
+    return current === 'light' ? 'dark' : 'light';
+  }
+
+  /**
+   * Applies the stored theme to <html> and wires the toggle. localStorage may be
+   * missing or throw (private mode, blocked storage): the toggle then works without
+   * persisting.
+   */
+  function initTheme(document) {
+    var view = document.defaultView;
+    var button = document.getElementById('theme-toggle');
+
+    function read() {
+      try {
+        return view.localStorage.getItem(THEME_KEY);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function write(theme) {
+      try {
+        view.localStorage.setItem(THEME_KEY, theme);
+      } catch (e) {
+        // Not persisted; the current page still switches.
+      }
+    }
+
+    var current = resolveTheme(read());
+
+    function apply(theme) {
+      current = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      if (button) {
+        var target = nextTheme(theme);
+        button.textContent = THEME_NAMES[target];
+        button.setAttribute('aria-label', 'Switch to ' + target + ' theme');
+      }
+    }
+
+    function set(theme) {
+      apply(resolveTheme(theme));
+      write(current);
+    }
+
+    apply(current);
+    if (button) {
+      button.addEventListener('click', function () {
+        set(nextTheme(current));
+      });
+    }
+
+    return {
+      get: function () { return current; },
+      set: set
+    };
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
     var api = createApi(fetchImpl);
+    var theme = initTheme(document);
 
     var els = {
       status: document.getElementById('status-line'),
@@ -359,6 +432,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      theme: theme,
       api: api
     };
   }
@@ -372,7 +446,9 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    resolveTheme: resolveTheme,
+    nextTheme: nextTheme
   };
 
   if (typeof module !== 'undefined') {
